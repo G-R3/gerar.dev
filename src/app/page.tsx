@@ -4,11 +4,11 @@ import { HOME_GARDEN_MEDIA } from "@/lib/garden-media";
 
 export default function Home() {
   return (
-    <main className="min-h-screen w-full flex flex-col lg:flex-row">
-      <section className="w-full lg:w-1/2 p-8 lg:p-16 flex flex-col justify-between bg-black z-10 relative">
+    <main className="mx-auto min-h-screen w-full max-w-[96rem] px-8 xl:grid xl:grid-cols-2 xl:content-center xl:px-0">
+      <section className="relative z-10 bg-black py-8 xl:p-16">
         <div className="space-y-12 max-w-xl">
           <header className="space-y-2">
-            <h1 className="-ml-2 lg:-ml-3 text-6xl lg:text-8xl font-serif italic tracking-tighter text-white mix-blend-difference">
+            <h1 className="-ml-2 xl:-ml-3 text-6xl xl:text-8xl font-serif italic tracking-tighter text-white mix-blend-difference">
               Gerardo
             </h1>
             <p className="mt-3 w-fit font-serif text-[1.15rem] italic">
@@ -137,7 +137,7 @@ export default function Home() {
         </div>
       </section>
 
-      <section className="w-full lg:w-1/2 relative flex items-center justify-center">
+      <section className="w-full max-w-3xl xl:py-16">
         <MasonryGallery media={HOME_GARDEN_MEDIA} />
       </section>
     </main>
