@@ -224,10 +224,9 @@ export const GARDEN_MEDIA = [
   },
 ] satisfies readonly GardenMedia[];
 
-// This determines what images we show in the home page and in what order
-const HOME_MEDIA_ORDER = ["1", "5", "6", "7", "14", "4", "2", "3", "11"];
+const HOME_GALLERY_MEDIA_IDS = ["1", "5", "6", "7", "14", "4", "2", "3", "11"];
 
-export const HOME_GARDEN_MEDIA = HOME_MEDIA_ORDER.map((id) => {
+export const HOME_GARDEN_MEDIA = HOME_GALLERY_MEDIA_IDS.map((id) => {
   const media = GARDEN_MEDIA.find((item) => item.id === id);
   if (!media) throw new Error(`Unknown garden media id: ${id}`);
   return media;

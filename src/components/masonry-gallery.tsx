@@ -4,7 +4,6 @@ import { useEffect, useRef, useState, type PointerEvent } from "react";
 import type { GardenMedia } from "@/lib/garden-media";
 import { MediaImage } from "@/components/media-image";
 
-/** How long a tapped image keeps its colour on touch screens. */
 const TAP_REVEAL_MS = 3000;
 
 interface MasonryGalleryProps {
@@ -12,8 +11,6 @@ interface MasonryGalleryProps {
 }
 
 export function MasonryGallery({ media }: MasonryGalleryProps) {
-  // Touch has no hover, so a tap reveals what hover would (HIG: hover-revealed
-  // content appears on tap and hides again after a few seconds).
   const [revealedId, setRevealedId] = useState<string | null>(null);
   const timeoutRef = useRef<number | undefined>(undefined);
 
