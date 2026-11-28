@@ -2,6 +2,9 @@ export type GardenMedia = {
   id: string;
   src: string;
   fullSrc?: string;
+  /** First frame of an animated piece. It replaces the animation under prefers-reduced-motion. */
+  stillSrc?: string;
+  fullStillSrc?: string;
   type: "image" | "animated" | "video";
   width: number;
   height: number;
@@ -39,6 +42,8 @@ export const GARDEN_MEDIA = [
     id: "2",
     src: "/garden/2.webp",
     fullSrc: "/garden/2-full.webp",
+    stillSrc: "/garden/2-still.webp",
+    fullStillSrc: "/garden/2-full-still.webp",
     type: "animated",
     width: 800,
     height: 600,
@@ -217,13 +222,16 @@ export const GARDEN_MEDIA = [
     x: -1050.5,
     y: 0,
   },
-] satisfies readonly GardenMedia[];
+] satisfies ReadonlyArray<GardenMedia>;
 
-// This determines what images we show in the home page and in what order
-const HOME_MEDIA_ORDER = ["1", "5", "6", "7", "14", "4", "2", "3", "11"];
+const HOME_GALLERY_MEDIA_IDS = ["1", "5", "6", "7", "14", "4", "2", "3", "11"];
 
-export const HOME_GARDEN_MEDIA = HOME_MEDIA_ORDER.map((id) => {
+export const HOME_GARDEN_MEDIA = HOME_GALLERY_MEDIA_IDS.map((id) => {
   const media = GARDEN_MEDIA.find((item) => item.id === id);
-  if (!media) throw new Error(`Unknown garden media id: ${id}`);
+
+  if (!media) {
+    throw new Error(`Unknown garden media id: ${id}`);
+  }
+
   return media;
 });
