@@ -4,8 +4,10 @@ import {
   memo,
   useCallback,
   useEffect,
+  useLayoutEffect,
   useRef,
   useState,
+  useSyncExternalStore,
   type PointerEvent,
 } from "react";
 import { Dialog } from "@base-ui-components/react/dialog";
@@ -22,37 +24,31 @@ import {
   FirstVisitHint,
   HomeLink,
 } from "./garden-chrome";
+import {
+  prePaintTarget,
+  RESTORE_VIEWPORT_SCRIPT,
+  viewportCodec,
+  WORLD_ORIGIN_X,
+  type Viewport,
+} from "./garden-viewport";
 
 const INITIAL_SCALE = 0.75;
-const MIN_SCALE = 0.4;
-const MAX_SCALE = 2;
 const ZOOM_STEP = 0.1;
-const GRID_SIZE = 40;
 const TILE_OVERSCAN = 100;
-const WORLD_ORIGIN_X = 0.5;
 const PAN_STEP = 80;
 const PAN_STEP_LARGE = 320;
-/** Velocity kept per 16.7ms frame of glide, applied per millisecond. */
-const MOMENTUM_FRICTION = 0.95;
-const MOMENTUM_STOP_SPEED = 0.01; // px per ms
-/** A release this long after the last move is a stop, not a flick. */
-const MOMENTUM_MAX_IDLE_MS = 80;
+const FRAME_MS = 1000 / 60;
+const MOMENTUM_KEPT_PER_FRAME = 0.95;
+const MOMENTUM_STOP_PX_PER_MS = 0.01;
+const FLICK_MAX_IDLE_MS = 80;
 const ZOOM_ANIMATION_MS = 150;
 const RESET_ANIMATION_MS = 250;
-const VIEWPORT_STORAGE_KEY = "garden:viewport";
 const HINT_STORAGE_KEY = "garden:hint-seen";
 
 type Point = { x: number; y: number };
-type Viewport = Point & { scale: number };
 
-// Deliberate camera position, independent of the hand-authored media layout.
 const INITIAL_VIEWPORT: Viewport = { x: -120, y: -27, scale: INITIAL_SCALE };
-// The focal tile renders on the server before the viewport can be measured.
-const INITIAL_VISIBLE_IDS = "1";
-
-function clampScale(scale: number) {
-  return Math.min(Math.max(scale, MIN_SCALE), MAX_SCALE);
-}
+const FOCAL_TILE_ID = "1";
 
 function getDistance(first: Point, second: Point) {
   return Math.hypot(second.x - first.x, second.y - first.y);
@@ -74,14 +70,12 @@ function easeInOut(t: number) {
   return t < 0.5 ? 4 * t * t * t : 1 - Math.pow(-2 * t + 2, 3) / 2;
 }
 
-// Zooms so the world point under `anchor` stays under `anchor`. Anchors are
-// offsets from the world origin's on-screen position.
 function zoomViewport(
   viewport: Viewport,
   anchor: Point,
   targetScale: number,
 ): Viewport {
-  const scale = clampScale(targetScale);
+  const scale = viewportCodec.clampScale(targetScale);
   const worldX = (anchor.x - viewport.x) / viewport.scale;
   const worldY = (anchor.y - viewport.y) / viewport.scale;
 
@@ -92,33 +86,27 @@ function zoomViewport(
   };
 }
 
-function readStoredViewport(): Viewport | null {
-  try {
-    const stored = JSON.parse(
-      sessionStorage.getItem(VIEWPORT_STORAGE_KEY) ?? "null",
-    );
-    if (
-      stored &&
-      Number.isFinite(stored.x) &&
-      Number.isFinite(stored.y) &&
-      Number.isFinite(stored.scale)
-    ) {
-      return { x: stored.x, y: stored.y, scale: clampScale(stored.scale) };
-    }
-  } catch {
-    // Storage can be unavailable (private mode); the default view is fine.
-  }
-  return null;
+const noopSubscribe = () => () => {};
+
+function useIsHydrating() {
+  return useSyncExternalStore(
+    noopSubscribe,
+    () => false,
+    () => true,
+  );
 }
 
 const MediaTile = memo(function MediaTile({
   media,
   full,
+  enter,
 }: {
   media: GardenMedia;
   full: boolean;
+  enter: boolean;
 }) {
   const size = getGardenMediaSize(media);
+  const [entrance] = useState(enter);
 
   return (
     <div
@@ -129,10 +117,10 @@ const MediaTile = memo(function MediaTile({
       }}
     >
       <div
-        className="scale-95 overflow-hidden rounded-sm bg-bg-raised opacity-0 outline-1 -outline-offset-1 outline-outline-image transition-[opacity,scale] duration-[400ms] ease-out data-[visible=true]:scale-100 data-[visible=true]:opacity-100 motion-reduce:scale-100 motion-reduce:opacity-100 motion-reduce:transition-none"
-        data-garden-tile
-        data-media-id={media.id}
-        data-visible={media.id === "1" ? "true" : undefined}
+        // A CSS animation, not a transition: the server's focal tile starts
+        // it on first paint, before any script runs, and the tiles mounted
+        // at hydration run the same one.
+        className={`overflow-hidden rounded-sm bg-bg-raised outline-1 -outline-offset-1 outline-outline-image ${entrance ? "animate-tile-enter motion-reduce:animate-none" : ""}`}
       >
         <MediaImage
           media={media}
@@ -156,7 +144,6 @@ export function InfiniteCanvas() {
   const commitFrameRef = useRef<number | undefined>(undefined);
   const animationFrameRef = useRef<number | undefined>(undefined);
   const saveTimeoutRef = useRef<number | undefined>(undefined);
-  const seenTilesRef = useRef(new Set<string>());
   const pointersRef = useRef(new Map<number, Point>());
   const panRef = useRef<{ startPoint: Point; startViewport: Viewport } | null>(
     null,
@@ -168,14 +155,16 @@ export function InfiniteCanvas() {
   const lastMoveTimeRef = useRef(0);
   const hintActiveRef = useRef(false);
 
-  // React state only for what the page has to re-render: which tiles exist
-  // and the zoom label. The transform itself is written straight to the DOM.
-  const [visibleIds, setVisibleIds] = useState(INITIAL_VISIBLE_IDS);
+  const [tiles, setTiles] = useState({
+    visible: FOCAL_TILE_ID,
+    seen: "",
+  });
   const [zoomPercent, setZoomPercent] = useState(
-    Math.round(INITIAL_SCALE * 100),
+    viewportCodec.zoomPercent(INITIAL_SCALE),
   );
   const [hintVisible, setHintVisible] = useState(false);
   const [aboutOpen, setAboutOpen] = useState(false);
+  const isHydrating = useIsHydrating();
 
   const commit = useCallback(() => {
     commitFrameRef.current = undefined;
@@ -183,16 +172,11 @@ export function InfiniteCanvas() {
     const x = Math.round(viewport.x);
     const y = Math.round(viewport.y);
 
-    if (worldRef.current) {
-      worldRef.current.style.transform = `translate(${x}px, ${y}px) scale(${viewport.scale})`;
-    }
-    if (canvasRef.current) {
-      const grid = GRID_SIZE * viewport.scale;
-      canvasRef.current.style.backgroundPosition = `calc(${WORLD_ORIGIN_X * 100}% + ${x}px) calc(50% + ${y}px)`;
-      canvasRef.current.style.backgroundSize = `${grid}px ${grid}px`;
-    }
-
-    setZoomPercent(Math.round(viewport.scale * 100));
+    viewportCodec.paint(viewport, {
+      canvas: canvasRef.current,
+      world: worldRef.current,
+    });
+    setZoomPercent(viewportCodec.zoomPercent(viewport.scale));
 
     const size = canvasSizeRef.current;
     if (size) {
@@ -210,17 +194,26 @@ export function InfiniteCanvas() {
       })
         .map((media) => media.id)
         .join(",");
-      setVisibleIds(ids);
+      setTiles((previous) =>
+        previous.visible === ids
+          ? previous
+          : {
+              visible: ids,
+              seen: [
+                ...new Set([
+                  ...previous.seen.split(","),
+                  ...previous.visible.split(","),
+                ]),
+              ].join(","),
+            },
+      );
     }
 
     window.clearTimeout(saveTimeoutRef.current);
-    saveTimeoutRef.current = window.setTimeout(() => {
-      try {
-        sessionStorage.setItem(VIEWPORT_STORAGE_KEY, JSON.stringify(viewport));
-      } catch {
-        // Not saving the view only costs the restore.
-      }
-    }, 200);
+    saveTimeoutRef.current = window.setTimeout(
+      () => viewportCodec.save(viewport),
+      200,
+    );
   }, []);
 
   const scheduleCommit = useCallback(() => {
@@ -235,9 +228,7 @@ export function InfiniteCanvas() {
     setHintVisible(false);
     try {
       sessionStorage.setItem(HINT_STORAGE_KEY, "1");
-    } catch {
-      // The hint returning next visit is harmless.
-    }
+    } catch {}
   }, []);
 
   const setViewport = useCallback(
@@ -256,7 +247,6 @@ export function InfiniteCanvas() {
     }
   }, []);
 
-  /** Eases to a target view; reduced motion jumps. Interrupted by any input. */
   const animateTo = useCallback(
     (target: Viewport, duration: number, ease: (t: number) => number) => {
       cancelAnimation();
@@ -283,8 +273,6 @@ export function InfiniteCanvas() {
     [cancelAnimation, setViewport],
   );
 
-  // Zoom around the middle of the viewport, which is the world origin's
-  // anchor, so no measurement is needed.
   const zoomBy = useCallback(
     (delta: number, animate: boolean) => {
       const base = viewportRef.current;
@@ -318,9 +306,8 @@ export function InfiniteCanvas() {
   }
 
   function startMomentum() {
-    // Under reduced motion the drag stays 1:1 and stops where the finger stops.
     if (prefersReducedMotion()) return;
-    if (performance.now() - lastMoveTimeRef.current > MOMENTUM_MAX_IDLE_MS) {
+    if (performance.now() - lastMoveTimeRef.current > FLICK_MAX_IDLE_MS) {
       return;
     }
 
@@ -329,7 +316,7 @@ export function InfiniteCanvas() {
     const step = (now: number) => {
       const dt = Math.min(now - last, 64);
       last = now;
-      const decay = Math.pow(MOMENTUM_FRICTION, dt / 16.67);
+      const decay = Math.pow(MOMENTUM_KEPT_PER_FRAME, dt / FRAME_MS);
       const velocity = {
         x: velocityRef.current.x * decay,
         y: velocityRef.current.y * decay,
@@ -337,8 +324,8 @@ export function InfiniteCanvas() {
       velocityRef.current = velocity;
 
       if (
-        Math.abs(velocity.x) < MOMENTUM_STOP_SPEED &&
-        Math.abs(velocity.y) < MOMENTUM_STOP_SPEED
+        Math.abs(velocity.x) < MOMENTUM_STOP_PX_PER_MS &&
+        Math.abs(velocity.y) < MOMENTUM_STOP_PX_PER_MS
       ) {
         animationFrameRef.current = undefined;
         return;
@@ -405,11 +392,9 @@ export function InfiniteCanvas() {
       const [first, second] = points;
       const pinch = pinchRef.current;
       const anchor = getCenterOffset(getMidpoint(first, second));
-      const scale = clampScale(
+      const scale = viewportCodec.clampScale(
         pinch.viewport.scale * (getDistance(first, second) / pinch.distance),
       );
-      // Anchor on the gesture's starting midpoint so the pinch zooms around the
-      // content the fingers grabbed, then follow the midpoint as it drifts.
       const zoomed = zoomViewport(pinch.viewport, pinch.anchor, scale);
       setViewport({
         x: zoomed.x + (anchor.x - pinch.anchor.x),
@@ -421,7 +406,6 @@ export function InfiniteCanvas() {
 
     if (!panRef.current) return;
 
-    // Velocity in px per ms, smoothed so one jittery event can't fling.
     const now = performance.now();
     const dt = Math.max(now - lastMoveTimeRef.current, 1);
     lastMoveTimeRef.current = now;
@@ -468,25 +452,25 @@ export function InfiniteCanvas() {
     startPinch();
   }
 
-  // Restore the session's view, show the hint on a first visit, and track
-  // the canvas size for tile culling.
-  useEffect(() => {
+  useLayoutEffect(() => {
     const canvas = canvasRef.current;
     if (!canvas) return;
 
-    const stored = readStoredViewport();
+    const stored = viewportCodec.load();
     if (stored) viewportRef.current = stored;
+    canvasSizeRef.current = {
+      width: canvas.clientWidth,
+      height: canvas.clientHeight,
+    };
+    commit();
 
     let hintFrame: number | undefined;
     try {
       if (!sessionStorage.getItem(HINT_STORAGE_KEY)) {
         hintActiveRef.current = true;
-        // Next frame, so the hint fades in rather than appearing with the page.
         hintFrame = requestAnimationFrame(() => setHintVisible(true));
       }
-    } catch {
-      // No storage: skip the hint rather than show it on every visit.
-    }
+    } catch {}
 
     const observer = new ResizeObserver(() => {
       canvasSizeRef.current = {
@@ -500,7 +484,7 @@ export function InfiniteCanvas() {
       observer.disconnect();
       if (hintFrame !== undefined) cancelAnimationFrame(hintFrame);
     };
-  }, [scheduleCommit]);
+  }, [commit, scheduleCommit]);
 
   // Two-finger scroll pans; pinch (ctrlKey) or ⌘/Ctrl + wheel zooms toward
   // the pointer. Registered natively because React attaches `wheel` passively.
@@ -537,8 +521,6 @@ export function InfiniteCanvas() {
     return () => canvas.removeEventListener("wheel", handleWheel);
   }, [cancelAnimation, setViewport]);
 
-  // Keyboard: arrows pan (shift for larger steps), + and − zoom, 0 resets,
-  // ? opens the about dialog. Keyboard actions are instant by design.
   useEffect(() => {
     const handleKeyDown = (event: KeyboardEvent) => {
       if (
@@ -596,40 +578,6 @@ export function InfiniteCanvas() {
     return () => window.removeEventListener("keydown", handleKeyDown);
   }, [aboutOpen, cancelAnimation, resetView, setViewport, zoomBy]);
 
-  // Tiles fade in once, the first time they come into view.
-  useEffect(() => {
-    const canvas = canvasRef.current;
-    if (!canvas) return;
-
-    const observer = new IntersectionObserver(
-      (entries) => {
-        for (const entry of entries) {
-          if (!entry.isIntersecting) continue;
-
-          const tile = entry.target as HTMLElement;
-          observer.unobserve(tile);
-          if (tile.dataset.mediaId) {
-            seenTilesRef.current.add(tile.dataset.mediaId);
-          }
-          requestAnimationFrame(() => {
-            tile.dataset.visible = "true";
-          });
-        }
-      },
-      { rootMargin: "100px", threshold: 0.1 },
-    );
-
-    canvas
-      .querySelectorAll<HTMLElement>("[data-garden-tile]")
-      .forEach((tile) => {
-        const id = tile.dataset.mediaId;
-        if (id && seenTilesRef.current.has(id)) tile.dataset.visible = "true";
-        else observer.observe(tile);
-      });
-
-    return () => observer.disconnect();
-  }, [visibleIds]);
-
   useEffect(() => {
     return () => {
       cancelAnimation();
@@ -640,10 +588,13 @@ export function InfiniteCanvas() {
     };
   }, [cancelAnimation]);
 
+  const visibleIds = tiles.visible.split(",");
+  const seenIds = tiles.seen.split(",");
   const visibleMedia = GARDEN_MEDIA.filter((media) =>
-    visibleIds.split(",").includes(media.id),
+    visibleIds.includes(media.id),
   );
   const showFullSize = zoomPercent > 100;
+  const initialStyles = viewportCodec.styles(INITIAL_VIEWPORT);
 
   return (
     <main className="relative h-dvh w-full overflow-hidden overscroll-none bg-bg-base text-text-secondary">
@@ -658,6 +609,7 @@ export function InfiniteCanvas() {
 
       <div
         ref={canvasRef}
+        {...prePaintTarget("canvas")}
         tabIndex={0}
         role="region"
         aria-roledescription="canvas"
@@ -671,22 +623,27 @@ export function InfiniteCanvas() {
         style={{
           backgroundImage:
             "radial-gradient(circle, color-mix(in srgb, var(--color-border-link) 22%, transparent) 1px, transparent 1px)",
-          backgroundPosition: `calc(${WORLD_ORIGIN_X * 100}% + ${INITIAL_VIEWPORT.x}px) calc(50% + ${INITIAL_VIEWPORT.y}px)`,
-          backgroundSize: `${GRID_SIZE * INITIAL_SCALE}px ${GRID_SIZE * INITIAL_SCALE}px`,
+          ...initialStyles.canvas,
         }}
       >
         <div
           ref={worldRef}
+          {...prePaintTarget("world")}
           aria-hidden="true"
           className="pointer-events-none absolute top-1/2"
           style={{
             left: `${WORLD_ORIGIN_X * 100}%`,
-            transform: `translate(${INITIAL_VIEWPORT.x}px, ${INITIAL_VIEWPORT.y}px) scale(${INITIAL_SCALE})`,
+            ...initialStyles.world,
             transformOrigin: "0 0",
           }}
         >
           {visibleMedia.map((media) => (
-            <MediaTile key={media.id} media={media} full={showFullSize} />
+            <MediaTile
+              key={media.id}
+              media={media}
+              full={showFullSize}
+              enter={!seenIds.includes(media.id)}
+            />
           ))}
         </div>
       </div>
@@ -694,7 +651,7 @@ export function InfiniteCanvas() {
 
       <Dialog.Root open={aboutOpen} onOpenChange={setAboutOpen}>
         <ControlBar
-          zoomPercent={zoomPercent}
+          zoomLabel={viewportCodec.zoomLabel(zoomPercent)}
           onZoomIn={() => zoomBy(ZOOM_STEP, true)}
           onZoomOut={() => zoomBy(-ZOOM_STEP, true)}
           onReset={() => resetView(true)}
@@ -702,6 +659,11 @@ export function InfiniteCanvas() {
         />
         <AboutDialogContent />
       </Dialog.Root>
+
+      {/* Server HTML only: React never runs scripts it renders on the client. */}
+      {isHydrating && (
+        <script dangerouslySetInnerHTML={{ __html: RESTORE_VIEWPORT_SCRIPT }} />
+      )}
     </main>
   );
 }

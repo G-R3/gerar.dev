@@ -8,13 +8,7 @@
   font-display: swap;
 }
 
-/*
- * Design tokens. Names match the Paper file ("gerar.dev — Source of truth")
- * one to one, so a token there is a utility here: --color-text-tertiary is
- * `text-text-tertiary`, --radius-lg is `rounded-lg`.
- */
 @theme {
-  /* Only role colors exist; Tailwind's default palette is cleared. */
   --color-*: initial;
   --color-transparent: transparent;
   --color-current: currentColor;
@@ -27,7 +21,6 @@
   --color-text-primary: #ededed;
   --color-text-secondary: #c4c4c4;
   --color-text-tertiary: #b3b3b3;
-  /* Image outline: white at 10%, drawn inside the image. */
   --color-outline-image: rgb(255 255 255 / 0.1);
 
   --font-mono:
@@ -35,7 +28,6 @@
     Consolas, "Liberation Mono", monospace;
   --font-display: var(--font-playfair), serif;
 
-  /* Four sizes. Nothing renders below caption. */
   --text-*: initial;
   --text-caption: 0.75rem;
   --text-caption--line-height: 1rem;
@@ -56,6 +48,15 @@
   --radius-xl: 16px;
 
   --ease-out: cubic-bezier(0.23, 1, 0.32, 1);
+
+  --animate-tile-enter: tile-enter 400ms var(--ease-out) both;
+
+  @keyframes tile-enter {
+    from {
+      opacity: 0;
+      scale: 0.95;
+    }
+  }
 }
 
 @layer base {
@@ -65,7 +66,6 @@
     -webkit-tap-highlight-color: transparent;
   }
 
-  /* Headings carry the display face; utilities can still override it. */
   h1,
   h2,
   h3,
@@ -79,7 +79,6 @@
     letter-spacing: -0.02em;
   }
 
-  /* One focus ring everywhere: keyboard only, 2px, primary. */
   :focus-visible {
     outline: 2px solid var(--color-text-primary);
     outline-offset: 2px;

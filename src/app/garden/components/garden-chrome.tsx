@@ -17,37 +17,42 @@ import {
   Plus,
   RotateCcw,
 } from "lucide-react";
+import { prePaintTarget, type ZoomLabel } from "./garden-viewport";
 
-/*
- * Floating chrome for the garden. Every piece shares one shape: 42px tall,
- * 12px radius, opaque surface, subtle edge. Positions respect safe areas.
- */
 const chromeClassName = "rounded-lg border border-border-subtle bg-bg-surface";
 
-/** Top inset on phones and desktop, clear of the notch. */
 const topInset =
   "top-[calc(1rem+env(safe-area-inset-top))] md:top-[calc(1.5rem+env(safe-area-inset-top))]";
 const bottomInset =
   "bottom-[calc(1rem+env(safe-area-inset-bottom))] md:bottom-[calc(1.5rem+env(safe-area-inset-bottom))]";
 
-/*
- * Keycaps. Keys with a symbol (arrows, ⌘, +, −) show a Lucide icon sized to
- * the caption's cap height (12px, 1.25px stroke, matching the 16px chrome
- * icons). Keys whose label is a character (0, ?) stay text.
- * Arrow icons carry their weight in the head, so each moves 0.75px back
- * toward its tail (measured: the blurred ink sat ~0.7px toward the tip).
- */
 const KEYS = {
   command: { Icon: Command, label: "Command" },
-  left: { Icon: ArrowLeft, label: "Left arrow", nudge: "translate-x-[0.75px]" },
-  up: { Icon: ArrowUp, label: "Up arrow", nudge: "translate-y-[0.75px]" },
-  right: { Icon: ArrowRight, label: "Right arrow", nudge: "-translate-x-[0.75px]" },
-  down: { Icon: ArrowDown, label: "Down arrow", nudge: "-translate-y-[0.75px]" },
+  left: {
+    Icon: ArrowLeft,
+    label: "Left arrow",
+    shiftTowardTail: "translate-x-[0.75px]",
+  },
+  up: {
+    Icon: ArrowUp,
+    label: "Up arrow",
+    shiftTowardTail: "translate-y-[0.75px]",
+  },
+  right: {
+    Icon: ArrowRight,
+    label: "Right arrow",
+    shiftTowardTail: "-translate-x-[0.75px]",
+  },
+  down: {
+    Icon: ArrowDown,
+    label: "Down arrow",
+    shiftTowardTail: "-translate-y-[0.75px]",
+  },
   plus: { Icon: Plus, label: "Plus" },
   minus: { Icon: Minus, label: "Minus" },
 } satisfies Record<
   string,
-  { Icon: LucideIcon; label: string; nudge?: string }
+  { Icon: LucideIcon; label: string; shiftTowardTail?: string }
 >;
 
 export type KeyName = keyof typeof KEYS;
@@ -76,7 +81,7 @@ export function Kbd({
         <>
           <key.Icon
             aria-hidden
-            className={`size-3 ${"nudge" in key ? key.nudge : ""}`}
+            className={`size-3 ${"shiftTowardTail" in key ? key.shiftTowardTail : ""}`}
             strokeWidth={2.5}
           />
           <span className="sr-only">{key.label}</span>
@@ -110,7 +115,6 @@ export function FirstVisitHint({ visible }: { visible: boolean }) {
       data-visible={visible}
       className={`${chromeClassName} pointer-events-none absolute bottom-[calc(4.125rem+env(safe-area-inset-bottom))] left-1/2 z-40 flex h-[42px] -translate-x-1/2 items-center px-3 text-caption whitespace-nowrap text-text-secondary opacity-0 transition-opacity duration-150 data-[visible=true]:opacity-100 md:bottom-[calc(1.5rem+env(safe-area-inset-bottom))] md:left-[calc(1.5rem+env(safe-area-inset-left))] md:translate-x-0`}
     >
-      {/* Gestures are words; only keys get a keycap. */}
       <span className={`${pointerOnly} items-center gap-2`}>
         drag to pan <span className="text-border-link">·</span>
         <Kbd name="command" /> scroll to zoom
@@ -156,7 +160,7 @@ function ControlTooltip({
 }
 
 interface ControlBarProps {
-  zoomPercent: number;
+  zoomLabel: ZoomLabel;
   onZoomIn: () => void;
   onZoomOut: () => void;
   onReset: () => void;
@@ -164,7 +168,7 @@ interface ControlBarProps {
 }
 
 export function ControlBar({
-  zoomPercent,
+  zoomLabel,
   onZoomIn,
   onZoomOut,
   onReset,
@@ -177,8 +181,11 @@ export function ControlBar({
         aria-label="Canvas controls"
         className={`${chromeClassName} ${bottomInset} absolute left-1/2 z-50 flex -translate-x-1/2 items-center p-1 md:right-[calc(1.5rem+env(safe-area-inset-right))] md:left-auto md:translate-x-0`}
       >
-        <span className="w-12 text-center text-caption text-text-secondary tabular-nums">
-          {zoomPercent}%
+        <span
+          {...prePaintTarget("zoom")}
+          className="w-12 text-center text-caption text-text-secondary tabular-nums"
+        >
+          {zoomLabel}
         </span>
         <span aria-hidden className="w-1" />
         <ControlTooltip label="zoom in" shortcut="plus">
@@ -274,7 +281,9 @@ export function AboutDialogContent() {
 }
 
 function Gesture({ children }: { children: ReactNode }) {
-  return <span className="px-0.5 text-caption text-text-primary">{children}</span>;
+  return (
+    <span className="px-0.5 text-caption text-text-primary">{children}</span>
+  );
 }
 
 function Or() {
@@ -302,7 +311,6 @@ function LegendRow({
 export function AboutTrigger(
   props: React.ComponentPropsWithRef<typeof Dialog.Trigger>,
 ) {
-  // Props (ref included) come from the tooltip that composes onto this trigger.
   return (
     <Dialog.Trigger
       {...props}
