@@ -2,6 +2,9 @@ export type GardenMedia = {
   id: string;
   src: string;
   fullSrc?: string;
+  /** First frame of an animated piece, shown under prefers-reduced-motion. */
+  stillSrc?: string;
+  fullStillSrc?: string;
   type: "image" | "animated" | "video";
   width: number;
   height: number;
@@ -39,6 +42,8 @@ export const GARDEN_MEDIA = [
     id: "2",
     src: "/garden/2.webp",
     fullSrc: "/garden/2-full.webp",
+    stillSrc: "/garden/2-still.webp",
+    fullStillSrc: "/garden/2-full-still.webp",
     type: "animated",
     width: 800,
     height: 600,
