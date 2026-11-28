@@ -1,7 +1,5 @@
 export type Viewport = { x: number; y: number; scale: number };
 
-export type ZoomLabel = string & { readonly __brand: "ZoomLabel" };
-
 const PRE_PAINT_HOOKS = {
   canvas: "data-garden-canvas",
   world: "data-garden-world",
@@ -16,8 +14,6 @@ export function prePaintTarget(hook: PrePaintHook) {
     suppressHydrationWarning: true,
   } as const;
 }
-
-type NavigationApi = { currentEntry: { key: string } | null };
 
 type ViewportConfig = {
   storagePrefix: string;
@@ -34,35 +30,53 @@ type ViewportStyles = {
   canvas: { backgroundPosition: string; backgroundSize: string };
 };
 
-function createViewportCodec(config: ViewportConfig) {
+function zoomPercent(scale: number) {
+  return Math.round(scale * 100);
+}
+
+function zoomLabel(percent: number) {
+  return percent + "%";
+}
+
+const VIEWPORT_HELPERS = { zoomPercent, zoomLabel };
+
+function createViewportCodec(
+  config: ViewportConfig,
+  helpers: typeof VIEWPORT_HELPERS,
+) {
   function clampScale(scale: number) {
     return Math.min(Math.max(scale, config.minScale), config.maxScale);
   }
 
   function storageKey() {
-    const { navigation } = window as { navigation?: NavigationApi };
-    const entryKey = navigation?.currentEntry?.key ?? config.sharedEntryKey;
+    const entryKey =
+      window.navigation?.currentEntry?.key ?? config.sharedEntryKey;
+
     return config.storagePrefix + ":" + entryKey;
   }
 
   function load(): Viewport | null {
     try {
-      const stored = JSON.parse(sessionStorage.getItem(storageKey()) ?? "null");
-      if (
-        stored &&
-        Number.isFinite(stored.x) &&
-        Number.isFinite(stored.y) &&
-        Number.isFinite(stored.scale)
-      ) {
-        return { x: stored.x, y: stored.y, scale: clampScale(stored.scale) };
+      const values = (sessionStorage.getItem(storageKey()) ?? "")
+        .split(",")
+        .map(Number);
+
+      const [x, y, scale] = values;
+
+      if (values.length === 3 && values.every(Number.isFinite)) {
+        return { x, y, scale: clampScale(scale) };
       }
     } catch {}
+
     return null;
   }
 
   function save(view: Viewport) {
     try {
-      sessionStorage.setItem(storageKey(), JSON.stringify(view));
+      sessionStorage.setItem(
+        storageKey(),
+        [view.x, view.y, view.scale].join(","),
+      );
     } catch {}
   }
 
@@ -70,6 +84,7 @@ function createViewportCodec(config: ViewportConfig) {
     const x = Math.round(view.x);
     const y = Math.round(view.y);
     const grid = config.gridSize * view.scale;
+
     return {
       world: {
         transform:
@@ -94,31 +109,34 @@ function createViewportCodec(config: ViewportConfig) {
     targets: { canvas: HTMLElement | null; world: HTMLElement | null },
   ) {
     const next = styles(view);
-    if (targets.canvas) Object.assign(targets.canvas.style, next.canvas);
-    if (targets.world) Object.assign(targets.world.style, next.world);
+
+    if (targets.canvas) {
+      Object.assign(targets.canvas.style, next.canvas);
+    }
+
+    if (targets.world) {
+      Object.assign(targets.world.style, next.world);
+    }
   }
 
-  function zoomPercent(scale: number) {
-    return Math.round(scale * 100);
-  }
-
-  function zoomLabel(percent: number) {
-    return (percent + "%") as ZoomLabel;
+  function find(hook: PrePaintHook) {
+    return document.querySelector<HTMLElement>("[" + config.hooks[hook] + "]");
   }
 
   function restore() {
     const view = load();
 
-    if (!view) return;
-
-    const find = (hook: PrePaintHook) =>
-      document.querySelector<HTMLElement>("[" + config.hooks[hook] + "]");
+    if (!view) {
+      return;
+    }
 
     paint(view, { canvas: find("canvas"), world: find("world") });
 
     const zoom = find("zoom");
 
-    if (zoom) zoom.textContent = zoomLabel(zoomPercent(view.scale));
+    if (zoom) {
+      zoom.textContent = helpers.zoomLabel(helpers.zoomPercent(view.scale));
+    }
   }
 
   return {
@@ -127,9 +145,8 @@ function createViewportCodec(config: ViewportConfig) {
     save,
     styles,
     paint,
-    zoomPercent,
-    zoomLabel,
     restore,
+    ...helpers,
   };
 }
 
@@ -145,6 +162,10 @@ const CONFIG = {
 
 export const WORLD_ORIGIN_X = CONFIG.originX;
 
-export const viewportCodec = createViewportCodec(CONFIG);
+export const viewportCodec = createViewportCodec(CONFIG, VIEWPORT_HELPERS);
 
-export const RESTORE_VIEWPORT_SCRIPT = `(${createViewportCodec})(${JSON.stringify(CONFIG)}).restore()`;
+const serializedHelpers = Object.entries(VIEWPORT_HELPERS)
+  .map(([name, helper]) => JSON.stringify(name) + ":" + helper.toString())
+  .join(",");
+
+export const RESTORE_VIEWPORT_SCRIPT = `(${createViewportCodec.toString()})(${JSON.stringify(CONFIG)}, {${serializedHelpers}}).restore()`;

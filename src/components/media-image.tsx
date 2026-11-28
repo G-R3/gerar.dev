@@ -8,7 +8,7 @@ interface MediaImageProps {
   sizes: string;
   className?: string;
   loading?: "eager" | "lazy";
-  /** Use the larger source when one exists (zoomed-in canvas). */
+  /** Use the larger source when one exists, for the zoomed-in canvas. */
   full?: boolean;
 }
 

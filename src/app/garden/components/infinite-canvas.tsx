@@ -8,15 +8,12 @@ import {
   useRef,
   useState,
   useSyncExternalStore,
-  type PointerEvent,
 } from "react";
+import type { PointerEvent } from "react";
 import { Dialog } from "@base-ui-components/react/dialog";
 import { MediaImage } from "@/components/media-image";
-import {
-  GARDEN_MEDIA,
-  getGardenMediaSize,
-  type GardenMedia,
-} from "@/lib/garden-media";
+import { GARDEN_MEDIA, getGardenMediaSize } from "@/lib/garden-media";
+import type { GardenMedia } from "@/lib/garden-media";
 import {
   AboutDialogContent,
   AboutTrigger,
@@ -29,8 +26,8 @@ import {
   RESTORE_VIEWPORT_SCRIPT,
   viewportCodec,
   WORLD_ORIGIN_X,
-  type Viewport,
 } from "./garden-viewport";
+import type { Viewport } from "./garden-viewport";
 
 const INITIAL_SCALE = 0.75;
 const ZOOM_STEP = 0.1;
@@ -68,6 +65,15 @@ function easeOut(t: number) {
 
 function easeInOut(t: number) {
   return t < 0.5 ? 4 * t * t * t : 1 - Math.pow(-2 * t + 2, 3) / 2;
+}
+
+function getCenterOffset(canvas: HTMLElement, point: Point): Point {
+  const rect = canvas.getBoundingClientRect();
+
+  return {
+    x: point.x - (rect.left + rect.width * WORLD_ORIGIN_X),
+    y: point.y - (rect.top + rect.height / 2),
+  };
 }
 
 function zoomViewport(
@@ -117,9 +123,9 @@ const MediaTile = memo(function MediaTile({
       }}
     >
       <div
-        // A CSS animation, not a transition: the server's focal tile starts
-        // it on first paint, before any script runs, and the tiles mounted
-        // at hydration run the same one.
+        // A CSS animation rather than a transition, so the server-rendered
+        // focal tile starts it on first paint, before any script runs. Tiles
+        // mounted at hydration run the same animation.
         className={`overflow-hidden rounded-sm bg-bg-raised outline-1 -outline-offset-1 outline-outline-image ${entrance ? "animate-tile-enter motion-reduce:animate-none" : ""}`}
       >
         <MediaImage
@@ -145,12 +151,15 @@ export function InfiniteCanvas() {
   const animationFrameRef = useRef<number | undefined>(undefined);
   const saveTimeoutRef = useRef<number | undefined>(undefined);
   const pointersRef = useRef(new Map<number, Point>());
+
   const panRef = useRef<{ startPoint: Point; startViewport: Viewport } | null>(
     null,
   );
+
   const pinchRef = useRef<
     { distance: number; anchor: Point; viewport: Viewport } | undefined
   >(undefined);
+
   const velocityRef = useRef<Point>({ x: 0, y: 0 });
   const lastMoveTimeRef = useRef(0);
   const hintActiveRef = useRef(false);
@@ -159,9 +168,11 @@ export function InfiniteCanvas() {
     visible: FOCAL_TILE_ID,
     seen: "",
   });
+
   const [zoomPercent, setZoomPercent] = useState(
     viewportCodec.zoomPercent(INITIAL_SCALE),
   );
+
   const [hintVisible, setHintVisible] = useState(false);
   const [aboutOpen, setAboutOpen] = useState(false);
   const isHydrating = useIsHydrating();
@@ -179,6 +190,7 @@ export function InfiniteCanvas() {
     setZoomPercent(viewportCodec.zoomPercent(viewport.scale));
 
     const size = canvasSizeRef.current;
+
     if (size) {
       const ids = GARDEN_MEDIA.filter((media) => {
         const tile = getGardenMediaSize(media);
@@ -194,6 +206,7 @@ export function InfiniteCanvas() {
       })
         .map((media) => media.id)
         .join(",");
+
       setTiles((previous) =>
         previous.visible === ids
           ? previous
@@ -223,9 +236,13 @@ export function InfiniteCanvas() {
   }, [commit]);
 
   const dismissHint = useCallback(() => {
-    if (!hintActiveRef.current) return;
+    if (!hintActiveRef.current) {
+      return;
+    }
+
     hintActiveRef.current = false;
     setHintVisible(false);
+
     try {
       sessionStorage.setItem(HINT_STORAGE_KEY, "1");
     } catch {}
@@ -250,13 +267,16 @@ export function InfiniteCanvas() {
   const animateTo = useCallback(
     (target: Viewport, duration: number, ease: (t: number) => number) => {
       cancelAnimation();
+
       if (prefersReducedMotion()) {
         setViewport(target);
+
         return;
       }
 
       const from = viewportRef.current;
       const start = performance.now();
+
       const step = (now: number) => {
         const t = Math.min((now - start) / duration, 1);
         const k = ease(t);
@@ -268,6 +288,7 @@ export function InfiniteCanvas() {
         animationFrameRef.current =
           t < 1 ? requestAnimationFrame(step) : undefined;
       };
+
       animationFrameRef.current = requestAnimationFrame(step);
     },
     [cancelAnimation, setViewport],
@@ -277,8 +298,10 @@ export function InfiniteCanvas() {
     (delta: number, animate: boolean) => {
       const base = viewportRef.current;
       const target = zoomViewport(base, { x: 0, y: 0 }, base.scale + delta);
-      if (animate) animateTo(target, ZOOM_ANIMATION_MS, easeOut);
-      else {
+
+      if (animate) {
+        animateTo(target, ZOOM_ANIMATION_MS, easeOut);
+      } else {
         cancelAnimation();
         setViewport(target);
       }
@@ -288,8 +311,9 @@ export function InfiniteCanvas() {
 
   const resetView = useCallback(
     (animate: boolean) => {
-      if (animate) animateTo(INITIAL_VIEWPORT, RESET_ANIMATION_MS, easeInOut);
-      else {
+      if (animate) {
+        animateTo(INITIAL_VIEWPORT, RESET_ANIMATION_MS, easeInOut);
+      } else {
         cancelAnimation();
         setViewport(INITIAL_VIEWPORT);
       }
@@ -297,30 +321,28 @@ export function InfiniteCanvas() {
     [animateTo, cancelAnimation, setViewport],
   );
 
-  function getCenterOffset(point: Point): Point {
-    const rect = canvasRef.current!.getBoundingClientRect();
-    return {
-      x: point.x - (rect.left + rect.width * WORLD_ORIGIN_X),
-      y: point.y - (rect.top + rect.height / 2),
-    };
-  }
-
   function startMomentum() {
-    if (prefersReducedMotion()) return;
+    if (prefersReducedMotion()) {
+      return;
+    }
+
     if (performance.now() - lastMoveTimeRef.current > FLICK_MAX_IDLE_MS) {
       return;
     }
 
     cancelAnimation();
     let last = performance.now();
+
     const step = (now: number) => {
       const dt = Math.min(now - last, 64);
       last = now;
       const decay = Math.pow(MOMENTUM_KEPT_PER_FRAME, dt / FRAME_MS);
+
       const velocity = {
         x: velocityRef.current.x * decay,
         y: velocityRef.current.y * decay,
       };
+
       velocityRef.current = velocity;
 
       if (
@@ -328,6 +350,7 @@ export function InfiniteCanvas() {
         Math.abs(velocity.y) < MOMENTUM_STOP_PX_PER_MS
       ) {
         animationFrameRef.current = undefined;
+
         return;
       }
 
@@ -339,6 +362,7 @@ export function InfiniteCanvas() {
       });
       animationFrameRef.current = requestAnimationFrame(step);
     };
+
     animationFrameRef.current = requestAnimationFrame(step);
   }
 
@@ -349,14 +373,17 @@ export function InfiniteCanvas() {
     lastMoveTimeRef.current = performance.now();
   }
 
-  function startPinch() {
+  function startPinch(canvas: HTMLElement) {
     const points = [...pointersRef.current.values()];
-    if (points.length < 2) return;
+
+    if (points.length < 2) {
+      return;
+    }
 
     const [first, second] = points;
     pinchRef.current = {
       distance: getDistance(first, second),
-      anchor: getCenterOffset(getMidpoint(first, second)),
+      anchor: getCenterOffset(canvas, getMidpoint(first, second)),
       viewport: viewportRef.current,
     };
     panRef.current = null;
@@ -374,45 +401,62 @@ export function InfiniteCanvas() {
     if (pointersRef.current.size === 1) {
       startPan({ x: event.clientX, y: event.clientY });
     } else {
-      startPinch();
+      startPinch(event.currentTarget);
     }
   }
 
   function handlePointerMove(event: PointerEvent<HTMLDivElement>) {
     const previousPoint = pointersRef.current.get(event.pointerId);
-    if (!previousPoint) return;
+
+    if (!previousPoint) {
+      return;
+    }
 
     const point = { x: event.clientX, y: event.clientY };
     pointersRef.current.set(event.pointerId, point);
 
     if (pinchRef.current) {
       const points = [...pointersRef.current.values()];
-      if (points.length < 2) return;
+
+      if (points.length < 2) {
+        return;
+      }
 
       const [first, second] = points;
       const pinch = pinchRef.current;
-      const anchor = getCenterOffset(getMidpoint(first, second));
+
+      const anchor = getCenterOffset(
+        event.currentTarget,
+        getMidpoint(first, second),
+      );
+
       const scale = viewportCodec.clampScale(
         pinch.viewport.scale * (getDistance(first, second) / pinch.distance),
       );
+
       const zoomed = zoomViewport(pinch.viewport, pinch.anchor, scale);
       setViewport({
         x: zoomed.x + (anchor.x - pinch.anchor.x),
         y: zoomed.y + (anchor.y - pinch.anchor.y),
         scale: zoomed.scale,
       });
+
       return;
     }
 
-    if (!panRef.current) return;
+    if (!panRef.current) {
+      return;
+    }
 
     const now = performance.now();
     const dt = Math.max(now - lastMoveTimeRef.current, 1);
     lastMoveTimeRef.current = now;
+
     const instant = {
       x: (point.x - previousPoint.x) / dt,
       y: (point.y - previousPoint.y) / dt,
     };
+
     velocityRef.current = {
       x: velocityRef.current.x * 0.2 + instant.x * 0.8,
       y: velocityRef.current.y * 0.2 + instant.y * 0.8,
@@ -440,24 +484,36 @@ export function InfiniteCanvas() {
     if (pointersRef.current.size === 0) {
       panRef.current = null;
       pinchRef.current = undefined;
-      if (wasPanning && shouldApplyMomentum) startMomentum();
+
+      if (wasPanning && shouldApplyMomentum) {
+        startMomentum();
+      }
+
       return;
     }
 
     if (pointersRef.current.size === 1) {
       startPan([...pointersRef.current.values()][0]);
+
       return;
     }
 
-    startPinch();
+    startPinch(event.currentTarget);
   }
 
   useLayoutEffect(() => {
     const canvas = canvasRef.current;
-    if (!canvas) return;
+
+    if (!canvas) {
+      return;
+    }
 
     const stored = viewportCodec.load();
-    if (stored) viewportRef.current = stored;
+
+    if (stored) {
+      viewportRef.current = stored;
+    }
+
     canvasSizeRef.current = {
       width: canvas.clientWidth,
       height: canvas.clientHeight,
@@ -465,6 +521,7 @@ export function InfiniteCanvas() {
     commit();
 
     let hintFrame: number | undefined;
+
     try {
       if (!sessionStorage.getItem(HINT_STORAGE_KEY)) {
         hintActiveRef.current = true;
@@ -479,18 +536,27 @@ export function InfiniteCanvas() {
       };
       scheduleCommit();
     });
+
     observer.observe(canvas);
+
     return () => {
       observer.disconnect();
-      if (hintFrame !== undefined) cancelAnimationFrame(hintFrame);
+
+      if (hintFrame !== undefined) {
+        cancelAnimationFrame(hintFrame);
+      }
     };
   }, [commit, scheduleCommit]);
 
-  // Two-finger scroll pans; pinch (ctrlKey) or ⌘/Ctrl + wheel zooms toward
-  // the pointer. Registered natively because React attaches `wheel` passively.
+  // Two-finger scroll pans. A trackpad pinch, which sets ctrlKey, or ⌘/Ctrl
+  // with the wheel zooms toward the pointer. The listener is native because
+  // React attaches `wheel` listeners as passive, and those can't preventDefault.
   useEffect(() => {
     const canvas = canvasRef.current;
-    if (!canvas) return;
+
+    if (!canvas) {
+      return;
+    }
 
     const handleWheel = (event: WheelEvent) => {
       event.preventDefault();
@@ -502,15 +568,16 @@ export function InfiniteCanvas() {
       const viewport = viewportRef.current;
 
       if (event.ctrlKey || event.metaKey) {
-        // Trackpad pinch reports small ctrlKey deltas; mouse wheels large ones.
+        // A trackpad pinch reports small ctrlKey deltas; a mouse wheel reports large ones.
         const sensitivity = event.ctrlKey ? 0.01 : 0.002;
         setViewport(
           zoomViewport(
             viewport,
-            getCenterOffset({ x: event.clientX, y: event.clientY }),
+            getCenterOffset(canvas, { x: event.clientX, y: event.clientY }),
             viewport.scale * Math.exp(-dy * sensitivity),
           ),
         );
+
         return;
       }
 
@@ -518,6 +585,7 @@ export function InfiniteCanvas() {
     };
 
     canvas.addEventListener("wheel", handleWheel, { passive: false });
+
     return () => canvas.removeEventListener("wheel", handleWheel);
   }, [cancelAnimation, setViewport]);
 
@@ -531,10 +599,10 @@ export function InfiniteCanvas() {
       ) {
         return;
       }
-      const target = event.target instanceof Element ? event.target : null;
+
       if (
         aboutOpen ||
-        target?.closest(
+        document.activeElement?.closest(
           '[role="dialog"], input, textarea, select, [contenteditable="true"]',
         )
       ) {
@@ -543,17 +611,17 @@ export function InfiniteCanvas() {
 
       const step = event.shiftKey ? PAN_STEP_LARGE : PAN_STEP;
       const viewport = viewportRef.current;
-      const pans: Record<string, Point> = {
-        ArrowLeft: { x: step, y: 0 },
-        ArrowRight: { x: -step, y: 0 },
-        ArrowUp: { x: 0, y: step },
-        ArrowDown: { x: 0, y: -step },
-      };
 
-      if (event.key in pans) {
+      const pan = new Map<string, Point>([
+        ["ArrowLeft", { x: step, y: 0 }],
+        ["ArrowRight", { x: -step, y: 0 }],
+        ["ArrowUp", { x: 0, y: step }],
+        ["ArrowDown", { x: 0, y: -step }],
+      ]).get(event.key);
+
+      if (pan) {
         event.preventDefault();
         cancelAnimation();
-        const pan = pans[event.key];
         setViewport({
           ...viewport,
           x: viewport.x + pan.x,
@@ -575,24 +643,29 @@ export function InfiniteCanvas() {
     };
 
     window.addEventListener("keydown", handleKeyDown);
+
     return () => window.removeEventListener("keydown", handleKeyDown);
   }, [aboutOpen, cancelAnimation, resetView, setViewport, zoomBy]);
 
   useEffect(() => {
     return () => {
       cancelAnimation();
+
       if (commitFrameRef.current !== undefined) {
         cancelAnimationFrame(commitFrameRef.current);
       }
+
       window.clearTimeout(saveTimeoutRef.current);
     };
   }, [cancelAnimation]);
 
   const visibleIds = tiles.visible.split(",");
   const seenIds = tiles.seen.split(",");
+
   const visibleMedia = GARDEN_MEDIA.filter((media) =>
     visibleIds.includes(media.id),
   );
+
   const showFullSize = zoomPercent > 100;
   const initialStyles = viewportCodec.styles(INITIAL_VIEWPORT);
 
@@ -660,7 +733,7 @@ export function InfiniteCanvas() {
         <AboutDialogContent />
       </Dialog.Root>
 
-      {/* Server HTML only: React never runs scripts it renders on the client. */}
+      {/* Only the server HTML includes this script, because React never runs a script it renders on the client. */}
       {isHydrating && (
         <script dangerouslySetInnerHTML={{ __html: RESTORE_VIEWPORT_SCRIPT }} />
       )}

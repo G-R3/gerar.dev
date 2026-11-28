@@ -1,7 +1,7 @@
 "use client";
 
 import Link from "next/link";
-import type { ReactElement, ReactNode } from "react";
+import type { ComponentProps, ReactElement, ReactNode } from "react";
 import { Dialog } from "@base-ui-components/react/dialog";
 import { Tooltip } from "@base-ui-components/react/tooltip";
 import {
@@ -12,17 +12,23 @@ import {
   Command,
   House,
   Info,
-  type LucideIcon,
   Minus,
   Plus,
   RotateCcw,
 } from "lucide-react";
-import { prePaintTarget, type ZoomLabel } from "./garden-viewport";
+import type { LucideIcon } from "lucide-react";
+import { prePaintTarget } from "./garden-viewport";
+
+type TriggerElement = Extract<
+  ComponentProps<typeof Tooltip.Trigger>["render"],
+  ReactElement
+>;
 
 const chromeClassName = "rounded-lg border border-border-subtle bg-bg-surface";
 
 const topInset =
   "top-[calc(1rem+env(safe-area-inset-top))] md:top-[calc(1.5rem+env(safe-area-inset-top))]";
+
 const bottomInset =
   "bottom-[calc(1rem+env(safe-area-inset-bottom))] md:bottom-[calc(1.5rem+env(safe-area-inset-bottom))]";
 
@@ -136,7 +142,7 @@ function ControlTooltip({
 }: {
   label: string;
   shortcut: KeyName | "0" | "?";
-  children: ReactElement<Record<string, unknown>>;
+  children: TriggerElement;
 }) {
   const isNamed = shortcut !== "0" && shortcut !== "?";
 
@@ -160,11 +166,11 @@ function ControlTooltip({
 }
 
 interface ControlBarProps {
-  zoomLabel: ZoomLabel;
+  zoomLabel: string;
   onZoomIn: () => void;
   onZoomOut: () => void;
   onReset: () => void;
-  aboutTrigger: ReactElement<Record<string, unknown>>;
+  aboutTrigger: TriggerElement;
 }
 
 export function ControlBar({

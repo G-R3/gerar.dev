@@ -1,13 +1,14 @@
 "use client";
 
-import { useEffect, useRef, useState, type PointerEvent } from "react";
+import { useEffect, useRef, useState } from "react";
+import type { PointerEvent } from "react";
 import type { GardenMedia } from "@/lib/garden-media";
 import { MediaImage } from "@/components/media-image";
 
 const TAP_REVEAL_MS = 3000;
 
 interface MasonryGalleryProps {
-  media: readonly GardenMedia[];
+  media: ReadonlyArray<GardenMedia>;
 }
 
 export function MasonryGallery({ media }: MasonryGalleryProps) {
@@ -17,7 +18,9 @@ export function MasonryGallery({ media }: MasonryGalleryProps) {
   useEffect(() => () => window.clearTimeout(timeoutRef.current), []);
 
   function handlePointerUp(event: PointerEvent<HTMLDivElement>, id: string) {
-    if (event.pointerType !== "touch") return;
+    if (event.pointerType !== "touch") {
+      return;
+    }
 
     window.clearTimeout(timeoutRef.current);
     setRevealedId(id);

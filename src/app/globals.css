@@ -72,8 +72,8 @@
   h4,
   h5,
   h6 {
-    /* The next/font variable directly: theme variables only reach :root
-       when a utility uses them. */
+    /* Uses the next/font variable directly, because Tailwind only emits a
+       theme variable on :root when a utility uses it. */
     font-family: var(--font-playfair), serif;
     font-weight: 400;
     letter-spacing: -0.02em;
