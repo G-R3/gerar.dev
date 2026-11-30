@@ -15,7 +15,12 @@ const THINGS = [
   {
     href: "/garden",
     name: "garden",
-    description: "curated collection of visuals, motion, and aesthetic imagery",
+    description: "curated collection of aesthetic imagery",
+  },
+  {
+    href: "https://github.com/G-R3/lume",
+    name: "lume",
+    description: "desktop client for audio files",
   },
   {
     href: "https://diode-rust.vercel.app/",
@@ -104,10 +109,8 @@ export default function Home() {
 
           <div className="flex flex-col gap-8 text-body">
             <p>
-              i love building, learning, and obsessing over pixels.
-              <br />
-              away from the screen, i&apos;m listening to music, skateboarding,
-              or doing film photography
+              i love building, learning, obsessing over pixels, skateboarding,
+              and film photography.
             </p>
 
             <section

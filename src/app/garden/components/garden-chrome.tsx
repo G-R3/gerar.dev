@@ -246,8 +246,8 @@ export function AboutDialogContent() {
           garden
         </Dialog.Title>
         <Dialog.Description className="mt-3 max-w-lg text-body">
-          a curated collection of visuals, motion, and aesthetic imagery. an
-          evolving garden i keep tending as i find new pieces.
+          My curated collection of aesthetic images that I've come across while
+          surfing the web :)
         </Dialog.Description>
 
         <dl className="mt-6 flex flex-col gap-2 border-t border-border-subtle pt-6">
